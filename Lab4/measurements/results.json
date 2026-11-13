@@ -1,0 +1,73 @@
+[
+  {
+    "program": "Mutex",
+    "sync": 1,
+    "sleep": 1,
+    "global": 124,
+    "returncode": 0,
+    "file": "mutex_sync1_sleep1.txt"
+  },
+  {
+    "program": "Mutex",
+    "sync": 0,
+    "sleep": 1,
+    "global": 112,
+    "returncode": 0,
+    "file": "mutex_sync0_sleep1.txt"
+  },
+  {
+    "program": "Mutex",
+    "sync": 1,
+    "sleep": 0,
+    "global": 124,
+    "returncode": 0,
+    "file": "mutex_sync1_sleep0.txt"
+  },
+  {
+    "program": "Mutex",
+    "sync": 0,
+    "sleep": 0,
+    "global": 124,
+    "returncode": 0,
+    "file": "mutex_sync0_sleep0.txt"
+  },
+  {
+    "program": "Event",
+    "sync": 1,
+    "sleep": 1,
+    "global": 124,
+    "returncode": 0,
+    "file": "event_sync1_sleep1.txt"
+  },
+  {
+    "program": "Event",
+    "sync": 0,
+    "sleep": 1,
+    "global": 112,
+    "returncode": 0,
+    "file": "event_sync0_sleep1.txt"
+  },
+  {
+    "program": "Event",
+    "sync": 1,
+    "sleep": 0,
+    "global": 124,
+    "returncode": 0,
+    "file": "event_sync1_sleep0.txt"
+  },
+  {
+    "program": "Event",
+    "sync": 0,
+    "sleep": 0,
+    "global": 124,
+    "returncode": 0,
+    "file": "event_sync0_sleep0.txt"
+  },
+  {
+    "program": "Deadlock",
+    "over_time": true,
+    "returncode": 2,
+    "file": "deadlock.txt",
+    "output": "Thread 1 acquired resource 1\r\nThread 2 acquired resource 2\r\nThread 1 waits for resource 2\r\nThread 2 waits for resource 1\r\nOver time\r\n"
+  }
+]

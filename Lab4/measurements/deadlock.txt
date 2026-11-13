@@ -1,0 +1,5 @@
+Thread 1 acquired resource 1
+Thread 2 acquired resource 2
+Thread 1 waits for resource 2
+Thread 2 waits for resource 1
+Over time

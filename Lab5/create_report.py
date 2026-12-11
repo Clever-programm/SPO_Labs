@@ -224,26 +224,14 @@ def add_table(headers, rows, widths_cm, font_size=10):
     return table
 
 
-def add_console(text, caption):
+def add_figure(path, caption, width_cm=16.2):
     add_caption(caption)
-    table = doc.add_table(rows=1, cols=1)
-    table.style = "Table Grid"
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.autofit = False
-    table.columns[0].width = Cm(16.5)
-    cell = table.cell(0, 0)
-    cell.width = Cm(16.5)
-    set_cell_margins(cell, top=120, start=140, bottom=120, end=140)
-    shade(cell, "F2F2F2")
-    p = cell.paragraphs[0]
-    p.paragraph_format.space_after = Pt(0)
-    p.paragraph_format.line_spacing = 1.0
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").split("\n")
-    for i, line in enumerate(lines):
-        if i:
-            p.add_run().add_break()
-        format_run(p.add_run(line or " "), size=10, font="Consolas")
-    doc.add_paragraph().paragraph_format.space_after = Pt(0)
+    paragraph = doc.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.space_after = Pt(8)
+    paragraph.paragraph_format.keep_together = True
+    paragraph.add_run().add_picture(str(path), width=Cm(width_cm))
 
 
 def add_source(caption, source):
@@ -254,30 +242,6 @@ def add_source(caption, source):
         p.paragraph_format.line_spacing = 1.0
         p.paragraph_format.keep_together = True
         format_run(p.add_run(line or " "), size=9, font="Consolas")
-
-
-def short_alloc(text):
-    lines = []
-    countdown = 0
-    for line in text.splitlines():
-        if line.startswith("До передачи физической памяти осталось"):
-            countdown += 1
-            if countdown in (1, 10):
-                lines.append(line)
-            elif countdown == 2:
-                lines.append("...")
-            continue
-        if line.startswith("--- ") or line.startswith((
-            "Доступная виртуальная память",
-            "Рабочий набор",
-            "Частная память",
-            "Выделенная память",
-            "Количество зарезервированных регионов",
-            "Общий объем зарезервированных регионов",
-        )):
-            continue
-        lines.append(line)
-    return "\n".join(lines).strip()
 
 
 def stage_rows(run):
@@ -301,49 +265,194 @@ def stage_rows(run):
     return rows
 
 
-# Титульный лист.
+def clear_table_borders(table):
+    tbl_pr = table._tbl.tblPr
+    style = tbl_pr.find(qn("w:tblStyle"))
+    if style is not None:
+        tbl_pr.remove(style)
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        node = OxmlElement(f"w:{edge}")
+        node.set(qn("w:val"), "nil")
+        node.set(qn("w:sz"), "0")
+        node.set(qn("w:space"), "0")
+        node.set(qn("w:color"), "auto")
+        borders.append(node)
+    tbl_pr.append(borders)
+
+
+def set_table_width(table, widths_cm, indent_cm=0):
+    table.autofit = False
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    total = sum(widths_cm)
+    tbl_pr = table._tbl.tblPr
+    tbl_w = tbl_pr.find(qn("w:tblW"))
+    if tbl_w is None:
+        tbl_w = OxmlElement("w:tblW")
+        tbl_pr.append(tbl_w)
+    tbl_w.set(qn("w:w"), str(int(total * 567)))
+    tbl_w.set(qn("w:type"), "dxa")
+    if indent_cm:
+        indent = OxmlElement("w:tblInd")
+        indent.set(qn("w:w"), str(int(indent_cm * 567)))
+        indent.set(qn("w:type"), "dxa")
+        tbl_pr.append(indent)
+    grid = table._tbl.find(qn("w:tblGrid"))
+    for index, width in enumerate(widths_cm):
+        table.columns[index].width = Cm(width)
+        grid[index].set(qn("w:w"), str(int(width * 567)))
+
+
+def set_row_height(row, twips):
+    tr_pr = row._tr.get_or_add_trPr()
+    height = OxmlElement("w:trHeight")
+    height.set(qn("w:val"), str(twips))
+    height.set(qn("w:hRule"), "atLeast")
+    tr_pr.append(height)
+
+
+def merge_restart(cell):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    node = OxmlElement("w:vMerge")
+    node.set(qn("w:val"), "restart")
+    tc_pr.append(node)
+
+
+def merge_continue(cell):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_pr.append(OxmlElement("w:vMerge"))
+
+
+def cell_edge(cell, edge, size="4"):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = tc_pr.find(qn("w:tcBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tcBorders")
+        tc_pr.append(borders)
+    node = OxmlElement(f"w:{edge}")
+    node.set(qn("w:val"), "single")
+    node.set(qn("w:sz"), size)
+    node.set(qn("w:space"), "0")
+    node.set(qn("w:color"), "000000")
+    borders.append(node)
+
+
+def fill_cell(cell, text, *, size=12, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER,
+              valign="center"):
+    cell.vertical_alignment = {
+        "center": WD_CELL_VERTICAL_ALIGNMENT.CENTER,
+        "bottom": WD_CELL_VERTICAL_ALIGNMENT.BOTTOM,
+        "top": WD_CELL_VERTICAL_ALIGNMENT.TOP,
+    }[valign]
+    set_cell_margins(cell, top=0, start=40, bottom=0, end=40)
+    paragraph = cell.paragraphs[0]
+    paragraph.alignment = align
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.space_after = Pt(0)
+    paragraph.paragraph_format.line_spacing = 1.0
+    if text:
+        format_run(paragraph.add_run(text), size=size, bold=bold)
+    return paragraph
+
+
+def add_cell_line(cell, text, *, size=12, bold=False):
+    paragraph = cell.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.space_after = Pt(0)
+    paragraph.paragraph_format.line_spacing = 1.0
+    format_run(paragraph.add_run(text), size=size, bold=bold)
+    return paragraph
+
+
+# Титульный лист в том же виде, что в лабораторных работах №1–3.
+header = doc.add_table(rows=3, cols=2)
+clear_table_borders(header)
+set_table_width(header, [3.56, 13.94], indent_cm=-0.5)
+set_row_height(header.rows[0], 283)
+set_row_height(header.rows[1], 1702)
+set_row_height(header.rows[2], 283)
+merge_restart(header.cell(0, 1))
+merge_continue(header.cell(1, 1))
+merge_continue(header.cell(2, 1))
+fill_cell(header.cell(0, 0), "")
+logo_cell = header.cell(1, 0)
+logo_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+logo_paragraph = logo_cell.paragraphs[0]
+logo_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+logo_paragraph.paragraph_format.space_before = Pt(0)
+logo_paragraph.paragraph_format.space_after = Pt(0)
+logo_paragraph.add_run().add_picture(str(ASSETS / "samgtu_logo.png"), width=Cm(3.12))
+fill_cell(header.cell(2, 0), "")
+title_cell = header.cell(0, 1)
+fill_cell(title_cell, "МИНИСТЕРСТВО ОБРАЗОВАНИЯ И НАУКИ", size=12)
 for line in [
-    "МИНИСТЕРСТВО ОБРАЗОВАНИЯ И НАУКИ",
     "РОССИЙСКОЙ ФЕДЕРАЦИИ",
     "Федеральное государственное бюджетное образовательное учреждение",
     "высшего образования",
     "САМАРСКИЙ ГОСУДАРСТВЕННЫЙ ТЕХНИЧЕСКИЙ УНИВЕРСИТЕТ",
-]:
-    add_para(line, size=12, align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=0)
-add_para("", first=False, after=4)
-p = doc.add_paragraph()
-p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-p.add_run().add_picture(str(ASSETS / "samgtu_logo.png"), width=Cm(3.12))
-for line in [
+    "",
     "Институт автоматики и информационных технологий",
     "Кафедра «Информатика и вычислительная техника»",
 ]:
-    add_para(line, size=12, align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=0)
-add_para("", first=False, after=18)
+    if line:
+        add_cell_line(title_cell, line, size=12)
+    else:
+        add_cell_line(title_cell, " ", size=6)
+
+for _ in range(4):
+    add_para("", first=False, after=0)
 add_para("ОТЧЕТ", size=15, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=6)
 add_para("о выполнении лабораторной работы №5", size=15, bold=True,
          align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=12)
-add_para("по дисциплине «Системное программное обеспечение»",
-         align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=6)
-add_para("на тему «Выделение виртуальной памяти»",
-         align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=20)
-cover = doc.add_table(rows=0, cols=3)
-cover.alignment = WD_TABLE_ALIGNMENT.CENTER
-cover.autofit = False
-for values in [
-    ("Преподаватель", "доцент", "К.В. Портнов"),
-    ("", "ст. преподаватель", "С.А. Федосов"),
-    ("Студенты", "3-ИАИТ-119", "П.М. Марченко"),
-    ("", "3-ИАИТ-119", "И.Д. Царегородцев"),
-]:
-    row = cover.add_row()
-    for i, value in enumerate(values):
-        cell = row.cells[i]
-        cell.width = Cm([4.0, 6.0, 6.0][i])
-        paragraph = cell.paragraphs[0]
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT if i == 2 else WD_ALIGN_PARAGRAPH.CENTER
-        format_run(paragraph.add_run(value), size=12)
-add_para("", first=False, after=18)
+
+discipline = doc.add_table(rows=1, cols=2)
+clear_table_borders(discipline)
+set_table_width(discipline, [4.0, 12.2])
+fill_cell(discipline.cell(0, 0), "по дисциплине", size=14, align=WD_ALIGN_PARAGRAPH.CENTER)
+fill_cell(discipline.cell(0, 1), "Системное программное обеспечение", size=14)
+cell_edge(discipline.cell(0, 1), "bottom", "4")
+add_para("", first=False, after=6)
+
+topic = doc.add_table(rows=1, cols=2)
+clear_table_borders(topic)
+set_table_width(topic, [2.75, 13.45])
+fill_cell(topic.cell(0, 0), "на тему", size=14, align=WD_ALIGN_PARAGRAPH.RIGHT)
+fill_cell(topic.cell(0, 1), "Выделение виртуальной памяти", size=14)
+cell_edge(topic.cell(0, 1), "bottom", "4")
+
+for _ in range(3):
+    add_para("", first=False, after=0)
+
+sign = doc.add_table(rows=8, cols=5)
+clear_table_borders(sign)
+sign_widths = [3.20, 4.55, 2.45, 2.15, 4.15]
+set_table_width(sign, sign_widths)
+sign_rows = [
+    (["Преподаватель", "доцент", "", "", "К.В. Портнов"], False, "4"),
+    (["", "(должность)", "(подпись)", "(дата)", "(инициалы, фамилия)"], True, None),
+    (["", "ст. преподаватель", "", "", "С.А. Федосов"], False, "4"),
+    (["", "(должность)", "(подпись)", "(дата)", "(инициалы, фамилия)"], True, None),
+    (["Студенты", "3-ИАИТ-119", "", "", "П.М. Марченко"], False, "1"),
+    (["", "(группа)", "(подпись)", "(дата)", "(инициалы, фамилия)"], True, None),
+    (["", "3-ИАИТ-119", "", "", "И.Д. Царегородцев"], False, "1"),
+    (["", "(группа)", "(подпись)", "(дата)", "(инициалы, фамилия)"], True, None),
+]
+for index, (values, hint, line) in enumerate(sign_rows):
+    row = sign.rows[index]
+    if hint:
+        set_row_height(row, 240)
+    for col, value in enumerate(values):
+        cell = row.cells[col]
+        cell.width = Cm(sign_widths[col])
+        fill_cell(cell, value, size=9 if hint else 12, valign="top" if hint else "bottom")
+        if line and col > 0:
+            cell_edge(cell, "bottom", line)
+        if hint and col > 0:
+            cell_edge(cell, "top", "4")
+
+for _ in range(2):
+    add_para("", first=False, after=0)
 add_para("Самара 2026 г.", size=12, align=WD_ALIGN_PARAGRAPH.CENTER, first=False, after=0)
 doc.add_page_break()
 
@@ -394,7 +503,8 @@ add_caption("Таблица 4 – Зарезервированные регио�
 add_table(["Базовый адрес", "Размер, байт", "Начальная защита"], [
     [item["address"], num(item["size"]), item["protect"]] for item in info["regions"]
 ] + [["Итого", num(info["reserved_bytes"]), ""]], [5.5, 4.5, 6.5], font_size=11)
-add_console(info["output"].strip(), "Результат выполнения приложения SPO_Lr5_Info")
+add_figure(ASSETS / "terminal" / "info.png",
+           "Рисунок 1 – Снимок вывода терминала: параметры виртуальной памяти")
 add_mixed([
     ("Вывод по разделу: ", True),
     (f"гранулярность выделения составляет {num(info['granularity'])} байт, размер страницы — {num(info['page_size'])} байт, физическая память — {num(info['total_phys'])} байт. У выполнявшегося процесса найдено {info['reserved_count']} региона в состоянии MEM_RESERVE общим объемом {num(info['reserved_bytes'])} байт. Эти регионы не являются ни свободными, ни переданными: для них выделен диапазон адресов, но физическая память еще не закреплена.", False),
@@ -415,7 +525,8 @@ add_table(
 )
 add_para(f"Объем зарезервированных регионов вырос с {num(snap(small, 'До резервирования')['reserved_bytes'])} до {num(snap(small, 'После резервирования')['reserved_bytes'])} байт, то есть ровно на {num(small['rounded'])} байт, а число таких регионов увеличилось с 2 до 3. После MEM_COMMIT оба показателя вернулись к исходным: регион больше не находится в состоянии MEM_RESERVE. Рабочий набор и commit при резервировании и передаче не изменились и остались равны {num(snap(small, 'До резервирования')['working_set'])} и {num(snap(small, 'До резервирования')['commit'])} байт.")
 add_para(f"Запись одного байта в переданную страницу увеличила рабочий набор и commit на {num(changed(small, 'После передачи физической памяти', 'После обращения к страницам', 'working_set'))} байт. После VirtualFree(base, 0, MEM_RELEASE) оба счетчика вернулись к прежним значениям. Для освобождения всего региона в VirtualFree переданы базовый адрес, нулевой размер и флаг MEM_RELEASE.")
-add_console(short_alloc(small["output"]), "Ход выполнения SPO_Lr5_Alloc для 1000 байт")
+add_figure(ASSETS / "terminal" / "alloc_1000.png",
+           "Рисунок 2 – Снимок вывода терминала: резервирование региона размером 1000 байт")
 
 add_heading("2.2. Запрос 16 МиБ.", 2)
 reserve_side = changed(large, "До резервирования", "После резервирования", "working_set")
@@ -431,7 +542,8 @@ add_table(
 )
 add_para(f"На шаге резервирования рабочий набор и commit выросли на одну страницу, {num(reserve_side)} байт. Это не размер запрошенного региона: сам регион в этих двух счетчиках еще не проявился. После MEM_COMMIT регион перешел в состояние MEM_COMMIT, число и объем регионов MEM_RESERVE вернулись к значениям до операции, а рабочий набор остался равным {num(snap(large, 'После передачи физической памяти')['working_set'])} байт.")
 add_para(f"Запись в каждую из {num(large['rounded'] // info['page_size'])} переданных страниц увеличила рабочий набор с {num(snap(large, 'После передачи физической памяти')['working_set'])} до {num(snap(large, 'После обращения к страницам')['working_set'])} байт и commit с {num(snap(large, 'После передачи физической памяти')['commit'])} до {num(snap(large, 'После обращения к страницам')['commit'])} байт. Обе разности равны {num(large['rounded'])} байт. VirtualFree вернул рабочий набор и commit к значениям, которые были до записи. Частная память PrivateUsage на всех этапах обоих запусков оставалась равной нулю, поэтому далее она не используется как показатель изменения региона.")
-add_console(short_alloc(large["output"]), "Ход выполнения SPO_Lr5_Alloc для 16 МиБ")
+add_figure(ASSETS / "terminal" / "alloc_16mb.png",
+           "Рисунок 3 – Снимок вывода терминала: резервирование региона размером 16 МиБ")
 add_mixed([
     ("Вывод по эксперименту: ", True),
     ("резервирование добавляет регион MEM_PRIVATE в состоянии MEM_RESERVE и увеличивает суммарный объем таких регионов ровно на размер, округленный до страницы. Передача физической памяти не создает новый регион: тот же адрес переходит в MEM_COMMIT и выбывает из суммы MEM_RESERVE. Попадание страниц в рабочий набор происходит при первой записи, а не в момент резервирования. Освобождение MEM_RELEASE возвращает счетчики к состоянию до этой записи.", False),

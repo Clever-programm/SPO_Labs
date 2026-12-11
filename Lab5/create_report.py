@@ -601,10 +601,6 @@ add_heading("6. Выводы.")
 add_para(f"В ходе работы разработаны два консольных приложения Win32. SPO_Lr5_Info определило гранулярность выделения {num(info['granularity'])} байт, размер страницы {num(info['page_size'])} байт, диапазон пользовательских адресов {info['min_address']}–{info['max_address']} и полный объем физической памяти {num(info['total_phys'])} байт. Обход VirtualQuery нашел {info['reserved_count']} зарезервированных региона общим объемом {num(info['reserved_bytes'])} байт. Сумма объемов свободных, зарезервированных и переданных регионов совпала с длиной этого диапазона.")
 add_para("SPO_Lr5_Alloc по заданию бригады №10 резервирует регион и через 10 секунд передает ему физическую память. Для 1000 байт система создала регион в 4096 байт, для 16 777 216 байт сохранила запрошенный размер. В обоих случаях адрес был выровнен по гранулярности 64 Кбайт, состояние сменилось с MEM_RESERVE на MEM_COMMIT, а объем зарезервированных регионов на время резерва вырос ровно на размер региона. Рабочий набор увеличился на ту же величину только после записи в страницы и вернулся после VirtualFree. Таким образом, резервирование выделяет адреса, передача памяти меняет состояние региона, а физическое присутствие страниц в рабочем наборе наступает при обращении к ним.")
 
-header_p = section.header.paragraphs[0]
-header_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-format_run(header_p.add_run("Лабораторная работа №5. Выделение виртуальной памяти"),
-           size=10, color="666666")
 footer_p = section.footer.paragraphs[0]
 footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
 run = footer_p.add_run()
@@ -622,5 +618,61 @@ end = OxmlElement("w:fldChar")
 end.set(qn("w:fldCharType"), "end")
 run._r.extend([begin, instr, separate, text, end])
 
+def apply_ready_title(path):
+    """Подставляет титульный лист из отчета по лабораторной работе №3 и меняет номер и тему."""
+    from copy import deepcopy
+
+    source = Document(ROOT.parent / "Lab3" / "Отчет_СПО_ЛР3.docx")
+    target = Document(path)
+    source_body = list(source.element.body)
+    target_body = target.element.body
+    source_title = []
+    for child in source_body:
+        source_title.append(child)
+        if child.tag == qn("w:p") and "w:type=\"page\"" in child.xml:
+            break
+    else:
+        raise RuntimeError("В отчете лабораторной №3 не найден разрыв страницы титульного листа")
+
+    logo_rid = None
+    for child in list(target_body):
+        if child.tag == qn("w:sectPr"):
+            continue
+        for blip in child.iter(qn("a:blip")):
+            logo_rid = blip.get(qn("r:embed"))
+            break
+        if logo_rid or (child.tag == qn("w:p") and "w:type=\"page\"" in child.xml):
+            if logo_rid or "w:type=\"page\"" in child.xml:
+                break
+    if not logo_rid:
+        raise RuntimeError("В отчете лабораторной №5 не найден рисунок герба")
+
+    for child in list(target_body):
+        if child.tag == qn("w:sectPr"):
+            continue
+        target_body.remove(child)
+        if child.tag == qn("w:p") and "w:type=\"page\"" in child.xml:
+            break
+
+    anchor = target_body[0]
+    embed = qn("r:embed")
+    for child in source_title:
+        clone = deepcopy(child)
+        for blip in clone.iter(qn("a:blip")):
+            blip.set(embed, logo_rid)
+        for node in clone.iter(qn("w:t")):
+            if node.text == "3":
+                node.text = "5"
+            elif node.text and node.text.startswith("ПРОЦЕССЫ И ПОТОКИ"):
+                node.text = "Выделение виртуальной памяти"
+        anchor.addprevious(clone)
+
+    section = target.sections[0]._sectPr
+    for reference in list(section.findall(qn("w:headerReference"))):
+        section.remove(reference)
+    target.save(path)
+
+
 doc.save(OUT)
+apply_ready_title(OUT)
 print(OUT)
